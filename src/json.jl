@@ -80,7 +80,7 @@ end
 function _duplicate_fqn_error(key, existing, T)
     return ArgumentError(
         """
-        protobuf FQN $(repr(key)) is already registered to $(existing); refusing to overwrite with $(T).
+        protobuf FQN $(repr(key)) is already registered to $(existing); refusing to overwrite with $(T.name.name).
         Two distinct proto definitions share this FQN — wrap each eval in `with(ProtocGen.REGISTRY => ProtocGen.build_registry())`, or pass a per-call `registry` to encode_json/decode_json to disambiguate.""",
     )
 end
@@ -570,7 +570,7 @@ function _decode_json_message(
             ignore_unknown_fields && continue
             throw(
                 ArgumentError(
-                    "unknown field \"$(json_key)\" while decoding $(T); " *
+                    "unknown field \"$(json_key)\" while decoding $(T.name.name); " *
                     "set `ignore_unknown_fields = true` to skip",
                 ),
             )
@@ -605,7 +605,7 @@ function _decode_json_message(
                     parent = member[1]
                     parent in seen_oneof && throw(
                         ArgumentError(
-                            "multiple members of oneof '$(parent)' set in JSON for $(T)",
+                            "multiple members of oneof '$(parent)' set in JSON for $(T.name.name)",
                         ),
                     )
                     push!(seen_oneof, parent)
@@ -624,7 +624,7 @@ function _decode_json_message(
             # is assignable.
             parent = member[1]
             parent in seen_oneof && throw(
-                ArgumentError("multiple members of oneof '$(parent)' set in JSON for $(T)"),
+                ArgumentError("multiple members of oneof '$(parent)' set in JSON for $(T.name.name)"),
             )
             push!(seen_oneof, parent)
             decoded = _decode_json_value(
@@ -669,7 +669,7 @@ end
 # avoid Aqua ambiguity (more-specific second arg loses if first is
 # wider), so the two are kept symmetric.
 function _decode_json_value(::Type{T}, ::Bool; kw...) where {T<:Union{Int32,UInt32}}
-    throw(ArgumentError("expected $(T), got JSON boolean"))
+    throw(ArgumentError("expected $(T.name.name), got JSON boolean"))
 end
 function _decode_json_value(::Type{T}, v::Real; kw...) where {T<:Union{Int32,UInt32}}
     return T(v)
@@ -691,7 +691,7 @@ function _decode_json_value(
     return _strict_parse_int(T, v)
 end
 function _decode_json_value(::Type{T}, ::Bool; kw...) where {T<:Union{Int64,UInt64}}
-    throw(ArgumentError("expected $(T), got JSON boolean"))
+    throw(ArgumentError("expected $(T.name.name), got JSON boolean"))
 end
 function _decode_json_value(::Type{T}, v::Real; kw...) where {T<:Union{Int64,UInt64}}
     return T(v)
@@ -702,7 +702,7 @@ end
 # decoration before falling through.
 function _strict_parse_int(::Type{T}, s::AbstractString) where {T<:Integer}
     if isempty(s) || s[1] in (' ', '\t', '\n', '\r') || s[end] in (' ', '\t', '\n', '\r')
-        throw(ArgumentError("invalid $(T) literal: $(repr(s))"))
+        throw(ArgumentError("invalid $(T.name.name) literal: $(repr(s))"))
     end
     return parse(T, s)
 end
@@ -759,7 +759,7 @@ end
 # stripping and bare-stripped-form slack live in `_enum_from_wire_name`.
 function _decode_json_value(::Type{E}, v::AbstractString; kw...) where {E<:Base.Enum}
     val = _enum_from_wire_name(E, v)
-    val === nothing && throw(ArgumentError("unknown value $(repr(v)) for enum $(E)"))
+    val === nothing && throw(ArgumentError("unknown value $(repr(v)) for enum $(E.name.name)"))
     return val
 end
 # Numeric form. Per spec, *any* integer is accepted; values outside the
