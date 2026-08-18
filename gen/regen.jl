@@ -26,7 +26,14 @@ const HERE       = @__DIR__
 const REPO       = dirname(HERE)
 const PROTO_PATH = joinpath(HERE, "proto")
 const OUT_DIR    = HERE  # protoc writes <julia_out>/google/protobuf/<name>_pb.jl
-const PLUGIN     = joinpath(REPO, "bin", "protoc-gen-julia")
+# The plugin ships as a self-executing Julia shell script
+# (`bin/protoc-gen-julia`); on Windows protoc can't exec a shell script
+# directly, so a sibling `bin/protoc-gen-julia.bat` wraps it.
+const PLUGIN     = if Sys.iswindows()
+    joinpath(REPO, "bin", "protoc-gen-julia.bat")
+else
+    joinpath(REPO, "bin", "protoc-gen-julia")
+end
 
 const PROTOS = [
     # Bootstrap.

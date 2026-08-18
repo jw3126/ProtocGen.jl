@@ -4,7 +4,7 @@
 # Include this file from wherever you want the namespace rooted.
 #! format: off
 
-using ProtocGen: encode, decode, encode_json, decode_json
+using ProtocGen: encode, decode
 
 module google
     module protobuf

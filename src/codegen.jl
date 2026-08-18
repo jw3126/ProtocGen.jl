@@ -2681,10 +2681,14 @@ function codegen(
     println(io)
     println(io, "import ProtocGen as PB")
     println(io, "using ProtocGen: OneOf, OrderedDict")
-    # Pull the user-facing codec entry points into the include site so
-    # `encode(io, msg)` / `decode(io, T)` / `encode_json` / `decode_json`
-    # work without the caller importing ProtocGen themselves.
-    println(io, "using ProtocGen: encode, decode, encode_json, decode_json")
+    # Pull the user-facing binary codec entry points into the include
+    # site so `encode(io, msg)` / `decode(io, T)` work without the
+    # caller importing ProtocGen themselves. JSON / text-format
+    # (de)serialisation lives in the companion packages
+    # ProtocGenJSON.jl / ProtocGenText.jl — users `using` those
+    # explicitly when they need `encode_json` / `decode_json` /
+    # `encode_text` / `decode_text`.
+    println(io, "using ProtocGen: encode, decode")
     # Surface `enum_metadata` in the generated module only when methods are
     # emitted for it, so the default preamble stays byte-for-byte unchanged.
     if !isempty(meta_schema)
@@ -2937,10 +2941,12 @@ function codegen_driver(
     println(io, "# Include this file from wherever you want the namespace rooted.")
     println(io, "#! format: off")
     println(io)
-    # Bring the codec entry points into the wrapping module so callers
-    # holding a `MyProtos.tutorial.Person` can do `MyProtos.encode(msg)`
-    # without needing their own `using ProtocGen`.
-    println(io, "using ProtocGen: encode, decode, encode_json, decode_json")
+    # Bring the binary codec entry points into the wrapping module so
+    # callers holding a `MyProtos.tutorial.Person` can do
+    # `MyProtos.encode(msg)` without needing their own
+    # `using ProtocGen`. JSON / text-format entry points live in the
+    # companion packages ProtocGenJSON.jl / ProtocGenText.jl.
+    println(io, "using ProtocGen: encode, decode")
     println(io)
 
     if contiguous_order !== nothing

@@ -77,6 +77,5 @@ jobs:
                 last_updated = google_protobuf.Timestamp(seconds = Int64(1_715_000_000)),
             )
             @assert decode(encode(person), Person) == person
-            @assert decode_json(Person, encode_json(person)) == person
             println("example round-trip: OK")
           '
