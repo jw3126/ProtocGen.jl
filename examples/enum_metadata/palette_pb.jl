@@ -4,7 +4,7 @@
 
 import ProtocGen as PB
 using ProtocGen: OneOf, OrderedDict
-using ProtocGen: encode, decode, encode_json, decode_json
+using ProtocGen: encode, decode
 using ProtocGen: enum_metadata
 using ProtocGen.EnumX: @enumx
 using ProtocGen.StructHelpers: @batteries, @enumbatteries

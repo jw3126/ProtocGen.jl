@@ -350,7 +350,7 @@ function _decode(d::AbstractProtoDecoder, ::Type{Ref{T}}) where {T}
     bytelen = vbyte_decode(io, UInt32)
     endpos = bytelen + position(io)
     out = _decode(d, T, endpos, false)
-    @assert position(io) == endpos "$(T) decode: expected position $(endpos), got $(position(io))"
+    @assert position(io) == endpos || error("$(T.name.name) decode: expected position $(endpos), got $(position(io))")
     return out
 end
 

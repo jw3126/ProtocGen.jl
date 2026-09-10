@@ -1,0 +1,7 @@
+syntax = "proto3";
+
+package nested_pkg.parent;
+
+message ParentMsg {
+    string name = 1;
+}

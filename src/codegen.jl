@@ -502,6 +502,13 @@ end
 #   programs.jobs     programs.types   ..types               (2 dots = up 1)
 #   common            programs.types   ..programs.types
 #   ""  (root)        programs.types   .programs.types       (1 dot = current)
+#   a.b               a                ...a                  (ancestor: up past it)
+#   a.b.c             a.b              ...b                  (ancestor: up past it)
+#
+# The ancestor case (to_pkg is a prefix of from_pkg) needs one more dot
+# than the sibling formula would suggest, plus the ancestor's name: the
+# dots-only path isn't a valid import target, and the ancestor module is
+# defined in its own parent, not in itself.
 #
 # The same-package case (from_pkg == to_pkg) shouldn't arrive here at all
 # — codegen filters out self-references before computing imports.
@@ -516,6 +523,17 @@ function _relative_import_path(from_pkg::AbstractString, to_pkg::AbstractString)
     end
     dots = (length(from_parts) - common) + 1
     rest = join(@view(to_parts[common+1:end]), '.')
+    if isempty(rest)
+        # `to_pkg` is an ancestor of `from_pkg` (every component of
+        # `to_pkg` is a prefix of `from_pkg`). The dots-only path is
+        # not a valid import target on its own, and the ancestor module
+        # is defined one level ABOVE where `dots` currently lands — go
+        # one more level up and name the ancestor explicitly.
+        #   from=FirstLevel.SecondLevel, to=FirstLevel → ...FirstLevel
+        #   from=foo.bar.baz,        to=foo       → ....foo
+        dots = (length(from_parts) - common) + 2
+        return repeat('.', dots) * String(to_parts[end])
+    end
     return repeat('.', dots) * rest
 end
 
@@ -1927,6 +1945,16 @@ function _emit_encode_field(io::IO, f::FieldModel)
         println(io, "            PB._encode(_e, ", f.number, ", _v", args, ")")
         println(io, "        end")
         println(io, "    end")
+    elseif f.is_message && !f.is_repeated
+        # Inline tag + _with_size for non-repeated message fields.
+        # Avoids the generic `where {T}` 3-arg _encode dispatch, which
+        # the JuliaC `--trim=safe` verifier cannot resolve when nested
+        # 2+ levels deep. Can be removed once the fix for this issue arrives:
+        # https://github.com/julialang/julia/issues/62661
+        println(io, "    ", f.encode_skip, " && begin")
+        println(io, "        PB.Codecs.encode_tag(_e, ", f.number, ", PB.Codecs.LENGTH_DELIMITED)")
+        println(io, "        PB.Codecs._with_size(PB._encode, _e.io, _e, _x.", f.jl_fieldname, ")")
+        println(io, "    end")
     else
         println(
             io,
@@ -2681,10 +2709,14 @@ function codegen(
     println(io)
     println(io, "import ProtocGen as PB")
     println(io, "using ProtocGen: OneOf, OrderedDict")
-    # Pull the user-facing codec entry points into the include site so
-    # `encode(io, msg)` / `decode(io, T)` / `encode_json` / `decode_json`
-    # work without the caller importing ProtocGen themselves.
-    println(io, "using ProtocGen: encode, decode, encode_json, decode_json")
+    # Pull the user-facing binary codec entry points into the include
+    # site so `encode(io, msg)` / `decode(io, T)` work without the
+    # caller importing ProtocGen themselves. JSON / text-format
+    # (de)serialisation lives in the companion packages
+    # ProtocGenJSON.jl / ProtocGenText.jl — users `using` those
+    # explicitly when they need `encode_json` / `decode_json` /
+    # `encode_text` / `decode_text`.
+    println(io, "using ProtocGen: encode, decode")
     # Surface `enum_metadata` in the generated module only when methods are
     # emitted for it, so the default preamble stays byte-for-byte unchanged.
     if !isempty(meta_schema)
@@ -2937,10 +2969,12 @@ function codegen_driver(
     println(io, "# Include this file from wherever you want the namespace rooted.")
     println(io, "#! format: off")
     println(io)
-    # Bring the codec entry points into the wrapping module so callers
-    # holding a `MyProtos.tutorial.Person` can do `MyProtos.encode(msg)`
-    # without needing their own `using ProtocGen`.
-    println(io, "using ProtocGen: encode, decode, encode_json, decode_json")
+    # Bring the binary codec entry points into the wrapping module so
+    # callers holding a `MyProtos.tutorial.Person` can do
+    # `MyProtos.encode(msg)` without needing their own
+    # `using ProtocGen`. JSON / text-format entry points live in the
+    # companion packages ProtocGenJSON.jl / ProtocGenText.jl.
+    println(io, "using ProtocGen: encode, decode")
     println(io)
 
     if contiguous_order !== nothing
@@ -2974,6 +3008,22 @@ function _try_package_topo_sort(deps::Dict{String,Vector{String}}, pkg_of::Funct
             dpkg == pkg && continue
             push!(pkg_deps[pkg], dpkg)
         end
+    end
+
+    # If one package's component path is a prefix of another's (e.g.
+    # `FirstLevel` and `FirstLevel.SecondLevel`), the inline emitter
+    # would re-declare the parent `module FirstLevel` as a fresh module
+    # when it reaches the child — shadowing the parent's definitions.
+    # Julia's `module X ... end` always creates a fresh module (no
+    # reopen-merge), so the inline form is unsafe here. Fall back to the
+    # two-phase skeleton emitter, which declares each module exactly
+    # once and lands includes via `pkg.include(...)`.
+    pkgs = collect(keys(pkg_deps))
+    for a in pkgs, b in pkgs
+        a == b && continue
+        ap = isempty(a) ? String[] : split(a, '.')
+        bp = isempty(b) ? String[] : split(b, '.')
+        length(ap) < length(bp) && ap == bp[1:length(ap)] && return nothing
     end
 
     # Topo-sort packages — alphabetical tie-break for determinism.

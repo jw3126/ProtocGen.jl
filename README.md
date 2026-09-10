@@ -8,7 +8,7 @@
 
 Julia code generator for Protocol Buffers.
 It is meant to be used as a protoc plugin.
-Passes the official required proto2 and proto3 [conformance tests](https://github.com/protocolbuffers/protobuf/tree/c06e6b41d66d6d380427d29ef95ba59991866bf4/conformance) for binary, JSON, and text format (textproto; the only allowlisted failures are proto2 group fields, which ProtocGen deliberately doesn't support).
+Passes the official required proto2 and proto3 [conformance tests](https://github.com/protocolbuffers/protobuf/tree/c06e6b41d66d6d380427d29ef95ba59991866bf4/conformance) for the **binary wire format** (the only allowlisted failures are proto2 group fields, which ProtocGen deliberately doesn't support). JSON and text-format conformance is covered by the companion packages [ProtocGenJSON.jl](https://github.com/jw3126/ProtocGenJSON.jl) and [ProtocGenText.jl](https://github.com/jw3126/ProtocGenText.jl).
 
 ## Install
 
@@ -83,23 +83,26 @@ person = Person(
 # Binary wire format
 bytes = encode(person)
 @assert decode(bytes, Person) == person
+```
 
-# Canonical protobuf JSON mapping (Timestamp renders as RFC 3339)
+## JSON & text format
+
+The canonical protobuf [JSON mapping](https://protobuf.dev/programming-guides/json/)
+and [text format](https://protobuf.dev/reference/protobuf/textformat-spec/)
+(textproto) live in the companion packages
+[ProtocGenJSON.jl](https://github.com/jw3126/ProtocGenJSON.jl) and
+[ProtocGenText.jl](https://github.com/jw3126/ProtocGenText.jl). Both depend
+on `ProtocGen` and reuse its reflection infrastructure (the FQN registry,
+field/enum metadata, per-type decode tables). Install the one you need and
+`using` it alongside `ProtocGen`:
+
+```julia
+using ProtocGen, ProtocGenJSON
 js = encode_json(person)
-# {"name":"Alice","id":42,"email":"alice@example.com",
-#  "phones":[…],"lastUpdated":"2024-05-06T12:53:20Z"}
 @assert decode_json(Person, js) == person
 
-# Text format (textproto) — full grammar on parse: comments, `<>` blocks,
-# hex/octal literals, expanded `[type.googleapis.com/…]` Any form, …
+using ProtocGenText
 txt = encode_text(person)
-# name: "Alice"
-# id: 42
-# …
-# phones {
-#   number: "+1-555-0100"
-#   type: PHONE_TYPE_MOBILE
-# }
 @assert decode_text(Person, txt) == person
 ```
 

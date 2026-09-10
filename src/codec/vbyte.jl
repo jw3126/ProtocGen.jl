@@ -89,7 +89,7 @@ end
     # 10-byte limit for UInt64/Int64 varints — bit 64 set on the 10th
     # byte still produces a representable value, but any continuation
     # bit means the wire value is malformed.
-    error("vbyte_decode: varint exceeds 10 bytes for $(T)")
+    error("vbyte_decode: varint exceeds 10 bytes for 64-bit varints")
 end
 
 @inline function vbyte_encode(io::IO, x::UInt32)

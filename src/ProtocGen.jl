@@ -101,6 +101,19 @@ function json_field_names(::Type{T}) where {T}
     return (;)
 end
 
+# Reflection infrastructure shared by the JSON / text-format companion
+# packages (ProtocGenJSON.jl / ProtocGenText.jl): the FQN → Julia type
+# registry, the codegen-emitted `register_message_type` target, the
+# shared enum/field-name helpers, the per-type decode tables, and the
+# `_decode_json_message` no-op stub. None of this depends on a
+# format-specific library. Loaded *before* `gen/google/google.jl`
+# because the bootstrap generated files call `PB.register_message_type`
+# at module-load time, so the registry must already exist. The trait
+# stubs above (`json_field_names`, `oneof_field_types`, …) and
+# `AbstractProtoBufMessage` must already be in scope because
+# `_field_tables` references them.
+include("reflection.jl")
+
 # Public binary codec surface. The underscore-prefixed `_encode` /
 # `_decode` are the wire-level workhorses used by generated code; users
 # should not have to touch `ProtoEncoder` / `ProtoDecoder` at all.
@@ -123,24 +136,12 @@ function decode(bytes::AbstractVector{UInt8}, ::Type{T}) where {T<:AbstractProto
     return _decode(ProtoDecoder(IOBuffer(bytes)), T)
 end
 
-# `json.jl` defines `_decode_json_message`, which the generated bootstrap
-# files extend (forwarding methods so abstract cycle supertypes route to
-# the concrete struct). It has to load *before* `gen/google/google.jl`
-# pulls those files in.
-include("json.jl")
-
 include("../gen/google/google.jl")
 
 include("codegen.jl")
 include("plugin.jl")
 include("plugin_app.jl")
 include("wkt.jl")
-include("json_wkt.jl")
-# `text_format.jl` needs the google WKT types (for the expanded
-# `google.protobuf.Any` form) and the `_Any_` alias from `json_wkt.jl`, so
-# it loads after both. Generated code never references text-format
-# functions, so there is no codegen-side load-order constraint.
-include("text_format.jl")
 include("rpc.jl")
 include("testing.jl")
 
@@ -161,7 +162,7 @@ such extension) is a `MethodError` by design.
 """
 function enum_metadata end
 
-export encode, decode, encode_json, decode_json, encode_text, decode_text
+export encode, decode
 export enum_metadata
 export OneOf, AbstractProtoBufMessage, DecodeError, OrderedDict
 export reserved_fields,
@@ -170,6 +171,14 @@ export reserved_fields,
     field_numbers,
     json_field_names,
     required_field_names
+# Reflection / FQN registry — shared with the ProtocGenJSON /
+# ProtocGenText companion packages and used by codegen-emitted
+# `register_message_type` calls.
+export build_registry,
+    REGISTRY,
+    register_message_type,
+    unregister_message_type,
+    lookup_message_type
 export AbstractRpcTransport, RpcError, StatusCode
 
 end # module

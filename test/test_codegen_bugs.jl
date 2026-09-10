@@ -256,4 +256,88 @@ end
     @test decoded.choice.value.value == "hi"
 end
 
+@testset "regression: nested package prefix causes duplicate module + bad ancestor import" begin
+    # Schema: fixtures/proto/nested_pkg_{parent,child}.proto.
+    #     parent.proto: package nested_pkg.parent; message ParentMsg
+    #     child.proto:  package nested_pkg.parent.child; import parent;
+    #                   message ChildMsg { parent.ParentMsg parent_msg = 2; }
+    #
+    # Two bugs:
+    #   1. `nested_pkg.parent` is a path-prefix of `nested_pkg.parent.child`.
+    #      The inline driver emitter walks the package topo order and
+    #      opens/closes `module parent` blocks purely from each file's own
+    #      package path. It emits `module parent … end` for the parent
+    #      file, then re-opens `module parent` for the child — a FRESH
+    #      module that shadows the parent's definitions. Julia has no
+    #      reopen-merge.
+    #   2. `_relative_import_path("nested_pkg.parent.child",
+    #      "nested_pkg.parent")` returned `".."` — both invalid (no module
+    #      name) and the wrong number of dots. The child lives at
+    #      Root.nested_pkg.parent.child; reaching the ancestor
+    #      `nested_pkg.parent` requires going up past it to its parent
+    #      and naming it: `...parent` (3 dots).
+    #
+    # Fix 1: `_try_package_topo_sort` returns `nothing` when one package
+    #   path is a prefix of another, falling back to the two-phase
+    #   skeleton emitter that declares each module exactly once.
+    # Fix 2: `_relative_import_path` handles the ancestor case (empty
+    #   `rest`) by adding one more dot and appending the target's last
+    #   component.
+    response = run_codegen(
+        "nested_pkg_child.pb",
+        ["nested_pkg_parent.proto", "nested_pkg_child.proto"],
+    )
+    @test response.error === nothing
+
+    driver = only(f for f in response.file if f.name == "_pb_includes.jl")
+    # Two-phase skeleton form: each module declared exactly once, includes
+    # land via `<pkg>.include(...)`. The bug would produce two
+    # `module parent` opening blocks (inline form re-declaring the
+    # parent when it reaches the child).
+    @test count("module parent", driver.content) == 2  # opening + end comment
+    @test occursin("nested_pkg.parent.include", driver.content)
+    @test occursin("nested_pkg.parent.child.include", driver.content)
+
+    # The child file's import must be a valid ancestor import with a
+    # module name — not bare `..` and not `.. as ...`.
+    child_file = only(f for f in response.file if f.name == "nested_pkg_child_pb.jl")
+    # 3 dots + module name + `as <alias>` where alias = full package path
+    # with dots → underscores (consistent with the type-ref emitter).
+    @test occursin("import ...parent as nested_pkg_parent", child_file.content)
+    @test !occursin("import .. as ", child_file.content)
+    # 2 dots would be wrong (only reaches the parent, not past it).
+    @test !occursin(r"import \.\.parent\b(?!\.)", child_file.content)
+
+    # End-to-end: materialize files on disk and eval the driver. If the
+    # duplicate-module bug fires, `parent.ParentMsg` is undefined in the
+    # child's namespace. If the ancestor-import bug fires, the import
+    # line itself errors at eval time.
+    dir = mktempdir()
+    for f in response.file
+        path = joinpath(dir, f.name)
+        mkpath(dirname(path))
+        write(path, f.content)
+    end
+
+    pkg_mod = Module(:NestedPkgTest)
+    Core.eval(pkg_mod, :(import ProtocGen))
+    Base.ScopedValues.with(ProtocGen.REGISTRY => Dict{String,Type}()) do
+        Base.include(pkg_mod, joinpath(dir, "_pb_includes.jl"))
+    end
+
+    parent_mod = pkg_mod.nested_pkg.parent
+    child_mod = pkg_mod.nested_pkg.parent.child
+    @test isdefined(parent_mod, :ParentMsg)
+    @test isdefined(child_mod, :ChildMsg)
+
+    # Build a ChildMsg carrying a cross-package ParentMsg. If the import
+    # bound the wrong module (or none), this either errors or produces a
+    # type from the wrong (empty) module.
+    parent_msg = Base.invokelatest(parent_mod.ParentMsg; name = "hello")
+    child = Base.invokelatest(child_mod.ChildMsg; name = "c", parent_msg)
+    @test child isa child_mod.ChildMsg
+    @test child.parent_msg isa parent_mod.ParentMsg
+    @test child.parent_msg.name == "hello"
+end
+
 end  # module TestCodegenBugs

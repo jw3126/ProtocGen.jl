@@ -88,6 +88,12 @@ const DESCRIPTOR_SETS = [
     # Scalar `extend google.protobuf.EnumValueOptions` custom options on
     # enum values, backing the opt-in `enum_metadata` feature.
     "enum_meta.proto",
+    # MWE for the nested-package driver bug: `nested_pkg.parent` is a
+    # path-prefix of `nested_pkg.parent.child`. The inline emitter would
+    # re-declare `module parent` as a fresh module when it reaches the
+    # child, shadowing the parent's definitions. The child transitively
+    # imports the parent, so `--include_imports` pulls both into the set.
+    "nested_pkg_child.proto",
 ]
 
 # .proto files captured WITH `--include_source_info`, so the FileDescriptorSet
